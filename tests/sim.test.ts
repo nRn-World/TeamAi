@@ -109,6 +109,11 @@ for (const [t, exp, last] of named) { const c = parseCommand(t, 'ALL', last ?? n
   ];
   for (const [t, exp, lt, lw] of multi) { const got = j(parseCommands(t, lt ?? 'ALL', lw ?? null).commands); ok(got === exp, `orders "${t}" => ${got} (expected ${exp})`); }
 }
+{ // K9 voice orders must survive the comma between the call sign and the verb
+  const mode = (t: string) => parseCommands(t).commands[0]?.k9;
+  ok(mode('Varg, sök') === 'search' && mode('Varg, bite him') === 'attack' && mode('hunden, stanna') === 'stay' && mode('K9 search') === 'search',
+    'K9 orders parse with a call sign and a comma');
+}
 console.log('parser cases:', cases.length + named.length);
 
 // ---- headless bot playthrough ----

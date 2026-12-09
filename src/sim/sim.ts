@@ -8,6 +8,8 @@ export type Action =
   | 'follow' | 'hold' | 'move' | 'cover' | 'stack' | 'breach' | 'bang'
   | 'open' | 'close' | 'restrain' | 'fireFree' | 'fireHold' | 'report'
   | 'shout' | 'joinTeam' | 'peek' | 'c2' | 'wedge' | 'defuse'
+  /** The handler's K9 dog: search, stay, heel or take a suspect down. */
+  | 'k9'
   /** Search and secure the room we are standing in. Nobody leaves it. */
   | 'secure';
 export type Dir = 'left' | 'right' | 'forward' | 'back' | 'there';
@@ -15,8 +17,21 @@ export type PrimaryLoadout = 'carbine' | 'shotgun' | 'beanbag' | 'shield';
 export type SecondaryLoadout = 'pistol' | 'taser';
 export interface Loadout { primary: PrimaryLoadout; secondary: SecondaryLoadout; }
 
+export type K9Mode = 'heel' | 'search' | 'stay' | 'attack';
+/** A police dog working with the lead handler; solo operations only. */
+export interface K9Unit {
+  x: number; z: number; yaw: number; mode: K9Mode;
+  /** Cached waypoints from the last path query. */
+  path: Pt[] | null; pathT: number; cooldown: number; barkT: number;
+  /** Suspect the dog is working on. */
+  target: Actor | null; modeT: number;
+  /** Current speed in m/s, read by the renderer to choose walk / gallop. */
+  speed: number;
+  /** Seconds without progress, used to bring a lost dog back to the handler. */
+  stuckT: number;
+}
 /** `who` = one officer (index into Sim.officers) instead of a whole team. */
-export interface Command { team: Team | 'ALL'; action: Action; dir?: Dir; who?: number; }
+export interface Command { team: Team | 'ALL'; action: Action; dir?: Dir; who?: number; k9?: K9Mode; }
 export const OFFICER_NAMES = ['Ken', 'Maya', 'Jack', 'Zoe']; // A1, A2, B1, B2
 export const OFFICER_ROLES = ['Pointman', 'Breacher', 'Marksman', 'Negotiator'] as const;
 export type OfficerRole = typeof OFFICER_ROLES[number] | 'Rookie';
@@ -111,6 +126,7 @@ export type Ev =
   | { t: 'breachSync'; step: number }
   | { t: 'share'; from: Actor; to: Actor; kind: 'bang' | 'ammo' }
   | { t: 'bark'; a: Actor; kind: 'spot' | 'surrender' | 'pain' | 'die' | 'panic' | 'unrest' }
+  | { t: 'k9'; kind: 'bark' | 'bite'; x: number; z: number }
   | { t: 'elevator'; id: number; kind: 'ding' | 'open' | 'close' | 'move' | 'arrive'; stop?: number }
   | { t: 'info'; text: string } | { t: 'mutiny'; by: Actor; a: Actor } | { t: 'end'; win: boolean };
 
@@ -127,6 +143,8 @@ export interface CoopMods {
   friendlyFire?: boolean;
   /** Who is on the entry team tonight (career roster: injured officers are replaced). */
   roster?: { name: string; role: string; speed: number; hp: number }[];
+  /** Deploy the handler's K9 dog. Solo operations only. */
+  k9?: boolean;
 }
 
 export interface ReplayActor {
@@ -219,6 +237,8 @@ export interface Stats {
   bangsUsed?: number;
   evidenceSecured?: number;
   negotiatedSurrenders?: number;
+  /** Suspects the dog took down (counted again as arrests once they are cuffed). */
+  k9Takedowns?: number;
 }
 
 export class Sim {
@@ -268,6 +288,8 @@ export class Sim {
   /** Recent blue-on-blue hits, so two rounds into the same officer is what starts a mutiny. */
   private ffLog: { id: number; t: number }[] = [];
   preplan: PrePlan = {};
+  /** The handler's K9 dog, when this operation deploys one. */
+  k9: K9Unit | null = null;
 
   constructor(public mission: number, seed: number, public difficulty = 1, nPlayers = 1, mods: CoopMods = {}, preplan: PrePlan = {}) {
     this.mods = mods;
@@ -335,6 +357,15 @@ export class Sim {
       this.players.push(a); this.actors.push(a);
     }
     this.trail = this.player.trail;
+    // The K9 dog waits at the lead handler's shoulder. It is a solo asset: in co-op every player
+    // would need their own dog and a replicated state, which is not part of the snapshot.
+    if (mods.k9 && nPlayers === 1) {
+      const q = nearestWalkable(l, sp.x + 1.15, sp.z + 1.25, 2.5) ?? { x: sp.x + 1, z: sp.z };
+      this.k9 = {
+        x: q.x, z: q.z, yaw: sp.yaw, mode: 'heel', path: null, pathT: 0,
+        cooldown: 0, barkT: 0, target: null, modeT: 0, speed: 0, stuckT: 0,
+      };
+    }
     // Place 1-2 tripwire traps on interior doors on Normal/Hard difficulty (deterministic, post-spawn)
     if (difficulty >= 1) {
       const trapCand = l.doors.filter(d => !this.isGlassDoor(d) && Math.hypot(d.cx + 0.5 - sp.x, d.cz + 0.5 - sp.z) > 8);
@@ -1825,6 +1856,7 @@ export class Sim {
 
   command(cmd: Command, aim: Pt | null = null, by: Actor = this.player, opts: { quiet?: boolean } = {}): boolean {
     if (this.over) return false;
+    if (cmd.action === 'k9') return this.k9Command(cmd.k9 ?? 'heel');
     const reply = (a: Actor, text: string) => { if (!opts.quiet) this.say(a, text); };
     if (cmd.action === 'joinTeam') {
       const targetTeam: Team = cmd.team === 'B' ? 'B' : 'A';
@@ -1918,6 +1950,161 @@ export class Sim {
       }
     }
     return any;
+  }
+
+  // ---------- K9 unit: the handler's voice-commanded police dog ----------
+  private k9Command(mode: K9Mode): boolean {
+    const k9 = this.k9;
+    if (!k9) { this.events.push({ t: 'info', text: 'The K9 unit works in solo operations only.' }); return false; }
+    if (mode === 'attack' && k9.cooldown > 0) {
+      this.events.push({ t: 'info', text: `VARG is still recovering — ready in ${Math.ceil(k9.cooldown)} s.` });
+      return false;
+    }
+    // Training has no live threats: the dog searches but never bites.
+    if (mode === 'attack' && this.mods.training) mode = 'search';
+    k9.path = null; k9.pathT = 0; k9.modeT = 0; k9.barkT = 0; k9.speed = 0;
+    if (mode === 'attack') {
+      const t = this.k9FindTarget(k9, 16);
+      if (!t) { this.events.push({ t: 'info', text: 'VARG has no scent: no suspect within 16 m.' }); return false; }
+      k9.mode = 'attack'; k9.target = t;
+      this.events.push({ t: 'info', text: 'VARG is released — taking the nearest suspect down!' });
+      return true;
+    }
+    k9.mode = mode;
+    if (mode === 'search') {
+      k9.target = null;
+      this.events.push({ t: 'info', text: 'VARG is working a scent — search underway.' });
+    }
+    return true;
+  }
+  private k9FindTarget(k9: K9Unit, range: number): Actor | null {
+    let best: Actor | null = null, bd = range;
+    for (const s of this.suspects) {
+      if (!s.alive || s.restrained || s.surrendered) continue;
+      if (!this.sameFloor(k9, s, 1.5)) continue;
+      const d = Math.hypot(s.x - k9.x, s.z - k9.z);
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+  /** A bark reveals the suspect on the minimap and shakes their nerve. */
+  private k9Bark(s: Actor | null) {
+    const k9 = this.k9!;
+    this.events.push({ t: 'k9', kind: 'bark', x: k9.x, z: k9.z });
+    this.noise(k9.x, k9.z, 8);
+    if (!s) return;
+    const y = this.floorY(s.x, s.z) + 0.9;
+    this.sensorPings.push({ x: s.x, z: s.z, y, kind: 'suspect', t: 2.4 });
+    this.events.push({ t: 'sensor', x: s.x, y, z: s.z, kind: 'ping' });
+    s.morale = Math.max(0, s.morale - 0.3);
+    s.alertT = Math.max(s.alertT, 2);
+    s.lostT = 0;
+  }
+  private k9TakeDown(s: Actor) {
+    const k9 = this.k9!;
+    k9.cooldown = 22; k9.mode = 'heel'; k9.target = null; k9.path = null; k9.modeT = 0;
+    this.surrender(s, false);
+    s.surrendered = true; s.armed = false; s.target = null; s.fakeSurrender = false;
+    s.stun = Math.max(s.stun, 3.2); s.morale = 0;
+    this.events.push({ t: 'k9', kind: 'bite', x: s.x, z: s.z });
+    this.events.push({ t: 'info', text: 'VARG took a suspect down — cuff them!' });
+    this.noise(s.x, s.z, 12);
+    this.stats.k9Takedowns = (this.stats.k9Takedowns ?? 0) + 1;
+  }
+  /** A dog has no hands: it noses the next closed door open instead of stopping at it. */
+  private k9OpenDoorNear(k9: K9Unit) {
+    for (const d of this.level.doors) {
+      if (d.open > 0.6 || d.wedged || d.trapped) continue; // a dog cannot disarm a tripwire
+      if (Math.hypot(d.cx + 0.5 - k9.x, d.cz + 0.5 - k9.z) > 1.35) continue;
+      if (!this.sameFloor(k9, { x: d.cx + 0.5, z: d.cz + 0.5 })) continue;
+      this.setDoor(d, true, false, false, true, this.player);
+      break;
+    }
+  }
+  private k9Move(k9: K9Unit, goal: Pt, speed: number, dt: number) {
+    const d = Math.hypot(goal.x - k9.x, goal.z - k9.z);
+    if (d <= (k9.mode === 'heel' ? 1.1 : 0.85)) { k9.path = null; k9.speed = 0; return; }
+    k9.pathT -= dt;
+    if (!k9.path || k9.pathT <= 0) {
+      k9.pathT = 0.45;
+      k9.path = findPath(this.level, { x: k9.x, z: k9.z }, goal);
+    }
+    if (!k9.path || !k9.path.length) { k9.speed = 0; return; }
+    const x0 = k9.x, z0 = k9.z;
+    let left = speed * dt;
+    while (left > 1e-4 && k9.path.length) {
+      const wp = k9.path[0], dx = wp.x - k9.x, dz = wp.z - k9.z, dd = Math.hypot(dx, dz);
+      if (dd < 0.1) { k9.path.shift(); continue; }
+      const step = Math.min(left, dd);
+      const nx = k9.x + (dx / dd) * step, nz = k9.z + (dz / dd) * step;
+      // Same rule as the walking actors: no vertical ledges, but a staircase changes slowly.
+      if (Math.abs(this.floorY(nx, nz) - this.floorY(k9.x, k9.z)) > 0.46
+        || !this.isActorPositionClear(nx, nz, 0.28)) { k9.path = null; k9.pathT = 0.25; break; }
+      k9.x = nx; k9.z = nz;
+      k9.yaw = yawTo(dx, dz);
+      left -= step;
+    }
+    k9.speed = Math.hypot(k9.x - x0, k9.z - z0) / Math.max(dt, 1e-4);
+    if (k9.path && k9.path.length && Math.hypot(k9.path[0].x - k9.x, k9.path[0].z - k9.z) < 0.12) k9.path.shift();
+    this.k9OpenDoorNear(k9);
+  }
+  /** The dog has no actor collider, so it is pushed out of the handler and the officers. */
+  private k9Separate(k9: K9Unit) {
+    for (const a of this.actors) {
+      if (a.kind !== 'player' && a.kind !== 'officer') continue;
+      if (!a.alive || a.down || !this.sameFloor(k9, a, 0.8)) continue;
+      const dx = k9.x - a.x, dz = k9.z - a.z, d = Math.hypot(dx, dz), r = a.r + 0.3;
+      if (d >= r || d < 1e-4) continue;
+      const px = a.x + (dx / d) * r, pz = a.z + (dz / d) * r;
+      if (this.isActorPositionClear(px, pz, 0.28)) { k9.x = px; k9.z = pz; }
+    }
+  }
+  private updateK9(dt: number) {
+    const k9 = this.k9;
+    if (!k9) return;
+    k9.cooldown = Math.max(0, k9.cooldown - dt);
+    this.k9Separate(k9);
+    k9.barkT = Math.max(0, k9.barkT - dt);
+    k9.modeT += dt;
+    const lead = this.player;
+    const heelGoal = this.trailPoint(1.25, lead, 0.28);
+    if (!lead.alive || lead.downed) { k9.mode = 'stay'; k9.speed = 0; k9.path = null; return; }
+    if (k9.mode === 'heel') {
+      const d = Math.hypot(lead.x - k9.x, lead.z - k9.z);
+      this.k9Move(k9, heelGoal, d > 6 ? 5 : 3.6, dt);
+      k9.stuckT = k9.speed < 0.2 ? k9.stuckT + dt : 0;
+      // A locked door or a broken path must not lose the dog for the rest of the operation:
+      // after a few seconds out of sight and far behind, it catches up at the handler's heel.
+      if (k9.stuckT > 2.5 && d > 12 && !this.los(k9.x, k9.z, lead.x, lead.z)) {
+        k9.x = heelGoal.x; k9.z = heelGoal.z; k9.path = null; k9.stuckT = 0;
+      }
+      return;
+    }
+    if (k9.mode === 'stay') { k9.speed = 0; return; }
+    const attack = k9.mode === 'attack';
+    if (!k9.target || !k9.target.alive || k9.target.restrained || k9.target.surrendered) {
+      k9.target = this.k9FindTarget(k9, attack ? 16 : 22);
+    }
+    if (!k9.target) {
+      if (k9.modeT > (attack ? 1 : 3)) { k9.mode = 'heel'; k9.modeT = 0; }
+      this.k9Move(k9, heelGoal, 3.6, dt);
+      return;
+    }
+    const t = k9.target, d = Math.hypot(t.x - k9.x, t.z - k9.z);
+    if (attack) {
+      if (d < 0.95) this.k9TakeDown(t);
+      else this.k9Move(k9, { x: t.x, z: t.z }, 5.6, dt);
+      return;
+    }
+    if (d < 2.6 && this.sameFloor(k9, t)) {
+      k9.speed = 0;
+      if (k9.barkT <= 0) { this.k9Bark(t); k9.barkT = 6; k9.mode = 'heel'; k9.modeT = 0; }
+      return;
+    }
+    if (d < 9 && this.los(k9.x, k9.z, t.x, t.z) && k9.barkT <= 0) { this.k9Bark(t); k9.barkT = 6; }
+    if (k9.modeT > 15) { k9.mode = 'heel'; k9.modeT = 0; return; }
+    const near = { x: t.x + ((k9.x - t.x) / Math.max(d, 0.01)) * 1.8, z: t.z + ((k9.z - t.z) / Math.max(d, 0.01)) * 1.8 };
+    this.k9Move(k9, near, 4.8, dt);
   }
   private assignCuffs(g: Grp, range: number, room?: number | null) {
     let n = 0;
@@ -2907,6 +3094,7 @@ export class Sim {
       if (a.restrained) continue;
       if (a.kind === 'officer') this.updateOfficer(a, dt); else if (a.kind === 'suspect') this.updateSuspect(a, dt); else if (a.kind === 'civ') this.updateCiv(a, dt);
     }
+    this.updateK9(dt);
     const A = this.actors, police = (p: Actor) => p.kind === 'player' || p.kind === 'officer';
     for (let i = 0; i < A.length; i++) for (let j = i + 1; j < A.length; j++) {
       const a = A[i], b = A[j]; if (!a.alive || !b.alive || !this.sameFloor(a, b, 0.5)) continue;

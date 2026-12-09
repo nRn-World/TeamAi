@@ -1,0 +1,13 @@
+K9 "VARG" — animated police dog
+================================
+
+Model: Husky, from "Ultimate Animated Animal Pack" by Quaternius.
+Author: Quaternius — https://quaternius.com/packs/ultimateanimatedanimals.html
+Source file: https://github.com/trebeljahr/quaternius-showcase (public/glb/animals_pack/Husky.glb)
+License: CC0 1.0 Universal (public domain) — https://creativecommons.org/publicdomain/zero/1.0/
+
+Changes in TeamAi:
+  - file copied unchanged to public/models/k9/husky.glb
+  - loaded and scaled to 0.72 m at the ears (the model already faces the game's forward axis)
+  - a blue harness LED is added in the game
+No endorsement by the author is implied.

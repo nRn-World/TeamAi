@@ -62,6 +62,17 @@ kbd { background:#1c2530; border:1px solid #3a4a5a; border-bottom-width:2px; bor
 #wname { font-size:11px; letter-spacing:.14em; opacity:.75; } #acount { font:500 16px ui-monospace, Consolas, monospace; } #acount b { font-size:30px; color:#fff; } #acount.low b { color:#ff6a5a; }
 #bangs { color:var(--acc); letter-spacing:3px; font-size:13px; }
 #quick { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); font-size:11px; opacity:.7; background:var(--bg); padding:4px 10px; border-radius:5px; white-space:nowrap; }
+/* K9 unit card: under the minimap, out of the way of the ammo block */
+#k9hud { position:absolute; right:14px; top:214px; width:186px; background:linear-gradient(180deg, rgba(8,14,22,.93), rgba(6,10,16,.8)); border:1px solid #2a3a48; border-left:3px solid #3f8cff; border-radius:5px; padding:6px 9px 7px; font:600 10px/1.5 ui-monospace, Consolas, monospace; letter-spacing:.08em; color:#b9d4ea; }
+#k9hud .k9-top { display:flex; align-items:center; gap:6px; font-size:11px; }
+#k9hud .k9-tag { background:#1a4f9a; color:#dbeaff; border-radius:2px; padding:0 4px; letter-spacing:.12em; }
+#k9hud .k9-top b { color:#fff; letter-spacing:.14em; }
+#k9mode { margin-left:auto; font-style:normal; color:#7ef2a8; }
+#k9hud.busy { border-left-color:#ffb020; } #k9hud.busy #k9mode { color:#ffd58a; }
+#k9cd { margin:3px 0 2px; color:#8fa8bb; font-size:9px; letter-spacing:.05em; }
+#k9hud small { color:#7f95a8; font-size:9px; letter-spacing:.04em; }
+#k9hud kbd { font-size:9px; }
+body.stream-mode #k9hud { opacity:0; }
 #quick b { color:var(--acc); }
 #cmdbox { position:absolute; left:50%; bottom:170px; transform:translateX(-50%); background:rgba(9,13,18,.92); border:1px solid var(--acc); border-radius:6px; padding:8px 12px; display:flex; gap:8px; align-items:center; pointer-events:auto; }
 #cmdbox span { color:var(--acc); font-weight:700; font-size:12px; letter-spacing:.1em; } #cmdinput { width:min(440px, 75vw); background:transparent; border:0; outline:0; color:#fff; font-size:16px; }

@@ -1,4 +1,5 @@
 import { loadModels, modelsReady } from './game/models';
+import { loadK9, K9View } from './game/k9';
 import * as THREE from 'three';
 import { Sim, Actor, Command, Team, Ev, fwd, yawTo, PrimaryLoadout, SecondaryLoadout, CoopMods, PrePlan } from './sim/sim';
 import { MISSIONS, WALL, DOOR, LOW, HIGH, WINDOW, buildLevel, groundHeightAt, Level, Door, Room, roomAt } from './sim/level';
@@ -141,7 +142,7 @@ class Game {
   scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(74, 1, 0.06, 120);
   viewScene = new THREE.Scene(); viewCam = new THREE.PerspectiveCamera(52, 1, 0.01, 10); vm = makeViewModel();
   torch = new THREE.SpotLight(0xfff0d6, 22, 32, 0.5, 0.6, 1.2);
-  sim: Sim | null = null; level: LevelView | null = null; views = new Map<Actor, ActorView>(); fx = new FX();
+  sim: Sim | null = null; level: LevelView | null = null; views = new Map<Actor, ActorView>(); k9View: K9View | null = null; fx = new FX();
   audio = new GameAudio(); speech = new Speech(); webVoice = new Voice(); localVoice = new LocalVoice(); voice: Voice | LocalVoice = this.webVoice; ai = new TacticalAi();
   net = new Net(); connIdx = new Map<DataConnection, number>(); connName = new Map<DataConnection, string>(); snapT = 0; inT = 0; stepPh = new Map<Actor, number>(); lobbyMission = 0; lobbyNames: string[] = [];
   netTargets = new Map<Actor, NetTarget>();
@@ -1046,7 +1047,7 @@ class Game {
       this.debReady = false;
       conns.forEach((c, i) => { this.connIdx.set(c, i + 1); c.send({ t: 'start', mission: mUse, seed, diff: S.diff, n: names.length, you: i + 1, names, mods, daily: useDaily, shields, preplan: preplan ?? this.preplan }); });
       this.start(mUse, seed, names.length, 0, S.diff, names, mods, shields, preplan ?? this.preplan);
-    } else this.start(mUse, seed, 1, 0, S.diff, [], {}, [], preplan ?? {});
+    } else this.start(mUse, seed, 1, 0, S.diff, [], { k9: true }, [], preplan ?? {});
     this.lock();
   }
   bindNet() {
@@ -1390,6 +1391,8 @@ class Game {
   private starting = false;
   async start(mission: number, seed: number, n = 1, me = 0, diff: number = S.diff, names: string[] = [], mods: CoopMods = {}, shields: boolean[] = [], preplan: PrePlan = {}) {
     if (!Number.isInteger(mission) || mission < 0 || mission >= MISSIONS.length || this.starting) return;
+    // Solo operations always deploy the handler's K9; a co-op snapshot cannot carry the dog.
+    if (n === 1) mods = { ...mods, k9: true };
     this.starting = true;
     const setLoad = (pct: number, msg: string) => {
       $('loadFill').style.width = `${pct}%`;
@@ -1446,6 +1449,8 @@ class Game {
       this.level = new LevelView(sim, S.qual); this.scene.add(this.level.group);
       this.fx = new FX(); this.scene.add(this.fx.group);
       this.views.clear(); for (const a of sim.actors) { if (a === sim.player) continue; const v = new ActorView(a); this.views.set(a, v); this.scene.add(v.root); }
+      this.k9View?.dispose(); this.k9View = null;
+      if (sim.k9) { const v = new K9View(); if (v.ready) { this.scene.add(v.root); this.k9View = v; } else sim.k9 = null; }
       this.scene.add(this.camera); this.camera.add(this.torch); this.torch.position.set(0.15, -0.1, 0); this.camera.add(this.torch.target); this.torch.target.position.set(0, 0, -1);
       if (!mods.pistolOnly) sim.player.shield = (this.net.online ? this.lobbyPrim : S.primary) === 'shield';
       else sim.player.shield = false;
@@ -1557,7 +1562,8 @@ class Game {
       if (e.code === 'Escape') { if (this.dispatchOn) { this.toggleDispatch(false); this.lock(); return; } if (this.wheelOn) { this.toggleWheel(false); this.lock(); return; } if (!$('help').classList.contains('hidden') || !$('settings').classList.contains('hidden')) { show('help', false); show('settings', false); } else if (this.state === 'pause') this.resume(); else if (this.state === 'play' && AUTO) this.pause(); return; }
       if (this.state !== 'play') return;
       const code = this.logicalCode(e.code);
-      if (code === 'Tab' || code === 'Space' || code === 'CapsLock') e.preventDefault();
+      // F5 would reload the page and throw the operation away; the K9 binds live on F5-F7.
+      if (code === 'Tab' || code === 'Space' || code === 'CapsLock' || code === 'F5' || code === 'F6' || code === 'F7') e.preventDefault();
       if (e.repeat) return; this.keys.add(code);
       if (this.trainingOn && (code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD')) { this.trainingSteps.move = true; this.updateTraining(); }
       this.onKey(code, e.shiftKey);
@@ -1606,6 +1612,9 @@ class Game {
       case 'KeyY': if (this.mirror) this.net.send({ t: 'wedge' }); else if (sim.playerWedge(sim.player)) this.audio.wedge(); break;
       case 'KeyN': this.toggleNvg(); break;
       case 'F4': this.exportPerf(); break;
+      case 'F5': this.exec({ team: 'ALL', action: 'k9', k9: 'search' }, true); break;
+      case 'F6': this.exec({ team: 'ALL', action: 'k9', k9: 'attack' }, true); break;
+      case 'F7': this.exec({ team: 'ALL', action: 'k9', k9: 'heel' }, true); break;
       case 'KeyK': this.toggleBodycam(); break;
       case 'KeyP': this.togglePip(true); break;
       case 'KeyJ': this.breachSync(); break;
@@ -1746,6 +1755,7 @@ class Game {
     const one = cmd.who != null ? sim.officers[cmd.who] : null;
     const tname = one ? one.name.toUpperCase() : cmd.team === 'ALL' ? 'ALL' : 'TEAM ' + cmd.team;
     if (cmd.action === 'joinTeam') return `${tname} › JOIN TEAM ${cmd.team === 'B' ? 'B' : 'A'}`;
+    if (cmd.action === 'k9') return `K9 · VARG › ${(cmd.k9 ?? 'heel').toUpperCase()}`;
     return `${tname} › ${ACTION_LABEL[cmd.action]}${cmd.action === 'move' && cmd.dir ? ' ' + DIR_LABEL[cmd.dir] : ''}`;
   }
   private showRadioCard(said: string, action: string) {
@@ -1809,7 +1819,7 @@ class Game {
       labels.push(this.fmtCmdLabel(sim, cmd));
       if (this.mirror) { this.net.send({ t: 'cmd', cmd, aim }); anyOk = true; }
       else if (sim.command(cmd, aim, sim.player)) anyOk = true;
-      else this.log(one ? `${one.name} is down.` : 'Nobody on that team can answer.', 'warn');
+      else this.log(cmd.action === 'k9' ? 'VARG cannot do that right now.' : one ? `${one.name} is down.` : 'Nobody on that team can answer.', 'warn');
       if (cmd.action === 'breach' || cmd.action === 'bang' || cmd.action === 'c2' || cmd.action === 'peek' || cmd.action === 'defuse') {
         this.triggerPipFor(cmd.team, cmd.who ?? null, 6);
       }
@@ -2162,6 +2172,18 @@ class Game {
         }
         break;
       }
+      case 'k9': {
+        const q = this.pan(e.x, e.z);
+        if (e.kind === 'bite') {
+          this.k9View?.bite();
+          this.audio.k9Bite(q.d, q.pan);
+          if (q.d < 16) this.camShake = Math.max(this.camShake, 0.006);
+        } else {
+          this.audio.k9Bark(q.d, q.pan);
+          if (q.d < 14) this.log('K9 VARG: contact bark — suspect marked on the map.', '');
+        }
+        break;
+      }
       case 'cuff': { const q = this.pan(e.a.x, e.a.z); if (q.d < 10) this.audio.cuff(); if (e.by === p) this.log(e.a.kind === 'suspect' ? 'You secured a suspect.' : 'You secured a civilian.', 'me'); break; }
       case 'surrender': { const q = this.pan(e.a.x, e.a.z); if (q.d < 14 && sim.los(p.x, p.z, e.a.x, e.a.z)) this.log(e.a.kind === 'suspect' ? 'Suspect gives up – cuff them!' : 'Civilian complies – cuff them before you move on.', ''); break; }
       case 'marker': fx.marker(e.x, e.z, TEAM_COLOR[e.team], groundHeightAt(sim.level, e.x, e.z)); break;
@@ -2316,6 +2338,7 @@ class Game {
       ['EVIDENCE BAGGED', sim.evidence.length ? `${st.evidenceSecured ?? 0}/${sim.evidence.length}` : '—', 'good'],
       ['NON-LETHAL HITS', String(st.nonLethalHits), st.nonLethalHits ? 'good' : 'warn'],
     ];
+    if (sim.k9) roeCards.push(['K9 VARG TAKEDOWNS', String(st.k9Takedowns ?? 0), (st.k9Takedowns ?? 0) ? 'good' : 'warn']);
     $('debRoe').innerHTML = `<div class="roe-head ${cleanRoe ? 'good' : 'bad'}"><b>RULES OF ENGAGEMENT · ${cleanRoe ? 'CLEAN' : 'REVIEW'}</b><span>${roeHint}</span></div><div class="roe-grid">${roeCards.map(([label, value, tone]) => `<div class="roe-card ${tone}"><span>${label}</span><b>${value}</b></div>`).join('')}</div>`;
     $('debNotes').innerHTML = sim.debriefNotes().map(n => `<div>• ${n}</div>`).join('');
     // ---- career: XP, unlocks, injuries, campaign order ----
@@ -2582,6 +2605,13 @@ class Game {
     $('objective').innerHTML = this.trainingOn
       ? `TRAINING · ${trDone}/6 COMPLETE · ${floorTag.replace(/ · $/, '')}`
       : `${floorTag}SUSPECTS <b>${r.suspects}</b> · CIVILIANS <b>${r.civs}</b>${sim.level.breaker ? ` · POWER <b>${sim.powerOn ? 'ON' : 'OFF'}</b>` : ''}`;
+    const k9 = sim.k9, k9El = $('k9hud');
+    if (k9) {
+      k9El.classList.remove('hidden');
+      $('k9mode').textContent = k9.mode === 'heel' ? 'AT HEEL' : k9.mode === 'search' ? 'SEARCHING' : k9.mode === 'attack' ? 'TAKING DOWN' : 'HOLDING';
+      k9El.classList.toggle('busy', k9.mode === 'search' || k9.mode === 'attack');
+      $('k9cd').textContent = k9.cooldown > 0 ? `BITE READY IN ${Math.ceil(k9.cooldown)} s` : 'BITE READY';
+    } else k9El.classList.add('hidden');
     const bt = $('bombtimer'), bh = $('bombHint');
     if (sim.bomb && !sim.bomb.defused) {
       bt.classList.remove('hidden');
@@ -2622,7 +2652,7 @@ class Game {
       html += '</div>';
     }
     $('team').innerHTML = html;
-    $('quick').innerHTML = `<kbd>Tab</kbd> <b>${this.selTeam === 'ALL' ? 'ALL' : 'TEAM ' + this.selTeam}</b> · Hold <kbd>Q/E</kbd> Lean/peek · <kbd>.</kbd> Grenade · <kbd>,</kbd> Sensor · <kbd>${keyLabel(this.bindKey('shout'))}</kbd> Shout · <kbd>F2</kbd> Search &amp; Secure · <kbd>H</kbd> Wheel · <kbd>N</kbd> NVG · <kbd>P</kbd> Cam${sim.players.length > 1 ? ' · <kbd>J</kbd> Sync · <kbd>O</kbd> Share' : ''}`;
+    $('quick').innerHTML = `<kbd>Tab</kbd> <b>${this.selTeam === 'ALL' ? 'ALL' : 'TEAM ' + this.selTeam}</b> · Hold <kbd>Q/E</kbd> Lean/peek · <kbd>.</kbd> Grenade · <kbd>,</kbd> Sensor · <kbd>${keyLabel(this.bindKey('shout'))}</kbd> Shout · <kbd>F2</kbd> Search &amp; Secure${sim.k9 ? ' · <kbd>F5</kbd> K9 Search · <kbd>F6</kbd> Bite' : ''} · <kbd>H</kbd> Wheel · <kbd>N</kbd> NVG · <kbd>P</kbd> Cam${sim.players.length > 1 ? ' · <kbd>J</kbd> Sync · <kbd>O</kbd> Share' : ''}`;
     const it = sim.interactTarget(), pr = $('prompt');
     if (p.downed && p.alive) {
       pr.style.opacity = '1'; pr.textContent = `DOWNED — BLEEDOUT IN ${Math.max(0, Math.ceil(p.bleedT))}s (WAIT FOR TEAMMATE)`;
@@ -2903,7 +2933,9 @@ class Game {
       if (last !== undefined && ph !== last && !a.prone) { const q = this.pan(a.x, a.z); if (q.d < 14) this.audio.step((a.kind === 'officer' || a.kind === 'player' ? 0.2 : 0.14) / (1 + q.d * 0.25), q.pan); }
     }
     if (this.net.online) { const vc = $('vc'); vc.textContent = this.net.micOk ? (this.net.muted ? 'VOICE CHAT: MIC OFF (B)' : `SPATIAL RADIO ON · ${this.net.voiceCount} peers · B = mute`) : 'VOICE CHAT: no microphone – listen-only'; vc.className = this.net.muted || !this.net.micOk ? 'off' : ''; }
-    this.level!.update(dt, sim.time, p.x, p.z); for (const v of this.views.values()) v.update(dt, sim.time, groundHeightAt(sim.level, v.a.x, v.a.z)); this.fx.update(dt, sim);
+    this.level!.update(dt, sim.time, p.x, p.z); for (const v of this.views.values()) v.update(dt, sim.time, groundHeightAt(sim.level, v.a.x, v.a.z));
+    if (sim.k9 && this.k9View) this.k9View.update(dt, sim.k9, groundHeightAt(sim.level, sim.k9.x, sim.k9.z));
+    this.fx.update(dt, sim);
     for (const pg of this.pings) pg.t -= dt;
     this.pings = this.pings.filter(pg => pg.t > 0);
     if (this.breachBannerT > 0) { this.breachBannerT -= dt; if (this.breachBannerT <= 0 && sim.breachSyncT <= 0) show('breachBanner', false); }
@@ -3213,7 +3245,8 @@ ensureGameAssets = () => {
   const modelsDone = loadModels().then(() => {
     $('modelStatus').textContent = modelsReady ? '' : 'The 3D characters could not be loaded – built-in figures are used.';
   });
-  assetsDone = Promise.all([weaponsDone, modelsDone]);
+  const k9Done = loadK9().then(ok => { if (!ok) console.warn('K9 model could not be loaded.'); });
+  assetsDone = Promise.all([weaponsDone, modelsDone, k9Done]);
   return assetsDone;
 };
 
@@ -3236,6 +3269,7 @@ if (S.qual > 0) {
       if (!heroOk) { await ensureGameAssets(); game.menu.squad(); }
     }),
     game.menu.vehicle('./models/vehicle/marauder.glb'),
+    game.menu.mascot(),
   ]).finally(() => {
     clearTimeout(menuSafety);
     revealMenu();

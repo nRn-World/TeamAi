@@ -452,6 +452,24 @@ export class GameAudio {
   wedge() { if (!this.ctx) return; const o = this.out(0, 0.35, false); this.tone(o, 'triangle', 260, 140, 0.08, 0.6); }
   c2(dist: number, pan: number) { if (!this.ctx) return; const o = this.out(pan, 2.2 / (1 + dist * 0.1)); this.burst(o, 0.45, 'lowpass', 2400, 90, 0.6, 1.6); this.tone(o, 'sine', 110, 28, 0.42, 1.3); }
   defuse() { if (!this.ctx) return; const o = this.out(0, 0.35, false); this.tone(o, 'sine', 520, 520, 0.08, 0.6); this.tone(o, 'sine', 880, 1040, 0.14, 0.6, 0.1); }
+  /** K9 bark: two short, sharp woofs built from band-passed noise and a fast falling tone. */
+  k9Bark(dist: number, pan = 0) {
+    if (!this.ctx) return;
+    const o = this.out(pan, Math.max(0.12, 0.95 / (1 + dist * 0.16)), true);
+    for (const d of [0, 0.21]) {
+      this.burst(o, 0.1, 'bandpass', 680, 300, 1.1, 0.9, d);
+      this.tone(o, 'sawtooth', 250, 120, 0.1, 0.32, d);
+      this.tone(o, 'sine', 150, 82, 0.11, 0.28, d);
+    }
+  }
+  /** K9 bite: a growl, a snap and the shout of the suspect going down. */
+  k9Bite(dist: number, pan = 0) {
+    if (!this.ctx) return;
+    const o = this.out(pan, Math.max(0.18, 1.1 / (1 + dist * 0.12)), true);
+    this.burst(o, 0.3, 'bandpass', 900, 260, 0.9, 0.9);
+    this.tone(o, 'sawtooth', 185, 68, 0.28, 0.42);
+    this.burst(o, 0.12, 'lowpass', 420, 120, 1, 0.6, 0.24);
+  }
   ping(hostile = false) {
     if (!this.ctx) return;
     const o = this.out(0, 0.25, false);

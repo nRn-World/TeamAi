@@ -71,6 +71,24 @@ The bomb timer is held until the squad earns the pressure: it starts when a play
 
 Locked wooden doors are kicked open with `F` (metal vault doors still need a Breach Charge). This is what makes the Club Eclipse *Backstage Alley (Locked)* insertion usable: it starts six metres from the bomb, behind a door the team can kick in. `tools/playtest.mts` checks that route, the deployment grace and the bomb flow on every push.
 
+## K9 unit (solo operations)
+
+Solo deployments bring a police dog: **K9 "VARG"**, a handler's dog that walks at your heel, works a scent
+and can take a suspect down without a shot. The dog is a real animated model — the Husky from Quaternius'
+«Ultimate Animated Animal Pack» (CC0, `public/models/k9/husky.glb`, source and licence in
+`public/models/k9/LICENSE.txt`). It uses the pack's idle, walk, gallop and attack clips, and the game adds a
+blue harness LED and a HUD card with its state and bite cooldown.
+
+| Voice command | Quick key | What the dog does |
+|---|---|---|
+| «K9 search» · «Varg, sök» · «söka med hunden» | `F5` | Runs to the nearest suspect within 22 m, barks when it has the scent and marks the suspect on the minimap. The bark also shakes the suspect's nerve. |
+| «K9 bite him» · «Varg, ta honom» · «Varg, attack» | `F6` | Charges the nearest suspect within 16 m and pulls them down: they give up and drop the weapon. Loud, and the dog needs about 22 s to recover. |
+| «K9 heel» · «Varg, hit» · «Varg, kom» | `F7` | Returns to your heel. |
+| «K9 hold» · «hunden, stanna» · «Varg, sitt» | — | Waits where it stands. It goes back to your heel when you call it. |
+
+The dog opens closed doors on its way, never blocks the lead handler, and stays with you when you go down.
+It is disabled in co-op: the snapshot does not carry it. Training operations keep the search but never bite.
+
 ## Key bindings
 
 Movement, stance, use, reload, shout, grenade cycle and voice are rebindable under Settings → Key bindings; the bindings are stored with the rest of the settings and conflicts are swapped rather than silently dropped. The Controls screen still lists the default layout. Default keys are also shown in the HUD quick bar, which follows the shout binding.

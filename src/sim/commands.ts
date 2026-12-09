@@ -1,5 +1,5 @@
 // Natural-language (English) voice & text command parser. Pure function, unit-tested.
-import type { Command, Action, Dir, Team } from './sim';
+import type { Command, Action, Dir, Team, K9Mode } from './sim';
 
 const norm = (s: string) => ' ' + s.toLowerCase().replace(/[.,!?;:"\-–]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
 
@@ -51,9 +51,25 @@ const RULES: [Action, RegExp, Dir?][] = ([
 
 const YOU_WORD = fix(/\b(you)\b/);
 
+// The handler's K9 dog: its call sign, "dog" and the Swedish "hund" / "varg".
+const K9_WORD = fix(/\b(k9|k 9|kay nine|dog|police dog|hund|hunden|varg|vargen)\b/);
+const K9_ATTACK = fix(/\b(attack|bite|bit|take (him|her|them) down|take down|bring (him|her|them) down|get (him|her|them)|ta honom|ta henne)\b/);
+const K9_SEARCH = fix(/\b(search|seek|find|hunt|track|sniff|sok|sök|soka|söka|soker|söker|spar|spår|sok omradet|sök området)\b/);
+const K9_STAY = fix(/\b(stay|hold|wait|guard|stand by|stanna|sitt|stå kvar|sta kvar)\b/);
+const K9_HEEL = fix(/\b(heel|follow|come|back|return|hit|tillbaka|kom)\b/);
+// A clause that is nothing but the dog's name: "Varg, bite him" splits at the comma, so the name
+// has to join the order that follows it.
+const K9_CALLSIGN = /^ (k9|k 9|kay nine|police dog|dog|hund|hunden|varg|vargen) $/;
+
 /** `lastWho`: the officer the previous order went to, so that «you cover us» keeps talking to the same one. */
 export function parseCommand(text: string, lastTeam: Team | 'ALL' = 'ALL', lastWho: number | null = null): Command | null {
   let s = norm(text);
+
+  // "K9 search", "Varg, bite him", "hunden stanna" — the dog takes the whole order.
+  if (K9_WORD.test(s)) {
+    const mode: K9Mode = K9_ATTACK.test(s) ? 'attack' : K9_SEARCH.test(s) ? 'search' : K9_STAY.test(s) ? 'stay' : K9_HEEL.test(s) ? 'heel' : 'heel';
+    return { team: 'ALL', action: 'k9', k9: mode };
+  }
 
   // Check for officer + destination team reassignment first (e.g. "Maya join Team B", "put Ken on Team A").
   const a = TEAM_A.exec(s), b = TEAM_B.exec(s);
@@ -121,6 +137,14 @@ export function parseCommands(text: string, lastTeam: Team | 'ALL' = 'ALL', last
     .map(p => p.replace(/_and_clear/g, ' and clear').replace(/_both_/g, ' and ').trim())
     .filter(Boolean);
 
+  // Merge a bare call sign into the next clause: "Varg, sök" -> "Varg sök".
+  const merged: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (i + 1 < parts.length && K9_CALLSIGN.test(norm(parts[i]))) { merged.push(`${parts[i]} ${parts[i + 1]}`); i++; }
+    else merged.push(parts[i]);
+  }
+  parts.length = 0; parts.push(...merged);
+
   if (parts.length <= 1) {
     const c = parseCommand(trimmed, lastTeam, lastWho);
     return { commands: c ? [c] : [] };
@@ -135,7 +159,7 @@ export function parseCommands(text: string, lastTeam: Team | 'ALL' = 'ALL', last
     const c = parseCommand(part, curTeam, curWho);
     if (c) {
       // Carry forward the active single officer across chained clauses like "Maya open the door and go in"
-      if (!hasExplicitTarget && curWho != null && c.who == null && c.action !== 'shout') {
+      if (!hasExplicitTarget && curWho != null && c.who == null && c.action !== 'shout' && c.action !== 'k9') {
         c.who = curWho;
         c.team = curTeam === 'ALL' ? (curWho < 2 ? 'A' : 'B') : curTeam;
       }
@@ -181,6 +205,6 @@ export const ACTION_LABEL: Record<Action, string> = {
   follow: 'FOLLOW ME', hold: 'HOLD POSITION', move: 'MOVE', cover: 'COVER ME', stack: 'STACK UP ON DOOR', breach: 'BREACH THE ROOM', bang: 'BANG AND CLEAR',
   open: 'OPEN DOOR', close: 'CLOSE DOOR', restrain: 'SECURE / HANDCUFF', fireFree: 'WEAPONS FREE', fireHold: 'HOLD FIRE', report: 'REPORT', shout: 'POLICE! GIVE UP!', joinTeam: 'JOIN TEAM',
   peek: 'PEEK / FIBERCAM', c2: 'BREACH CHARGE', wedge: 'WEDGE DOOR', defuse: 'DEFUSE BOMB',
-  secure: 'SEARCH & SECURE AREA',
+  secure: 'SEARCH & SECURE AREA', k9: 'K9 UNIT',
 };
 export const DIR_LABEL: Record<Dir, string> = { left: 'LEFT', right: 'RIGHT', forward: 'FORWARD', back: 'BACK', there: 'THERE' };

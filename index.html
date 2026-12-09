@@ -56,6 +56,11 @@
   <div id="vc" class="hidden"></div>
   <div id="coopHud" class="hidden"></div>
   <canvas id="minimap"></canvas>
+  <div id="k9hud" class="hidden">
+    <div class="k9-top"><span class="k9-tag">K9</span><b>VARG</b><i id="k9mode">AT HEEL</i></div>
+    <div id="k9cd">BITE READY</div>
+    <small><kbd>F5</kbd> SEARCH · <kbd>F6</kbd> BITE · <kbd>F7</kbd> HEEL</small>
+  </div>
   <div id="team"></div>
   <div id="voice"><div id="microw"><span id="micdot"></span><span id="micstate">MIC OFF</span><span id="aibadge" class="hidden"></span></div><div id="radioCard" class="hidden"></div><div id="heard"></div><div id="parsed"></div></div>
   <div id="log"></div>
@@ -290,7 +295,7 @@
         <div id="briefIntel" class="bintel"></div>
       </div>
     </div>
-    <div class="tips"><b>Say for example</b> «Team A go left» · «Team B cover me» · «Everyone stack up on the door» · «Bravo bang and clear» · «Ken, you cover us» · «Jack, throw flash» · «Police! Drop the weapon!» · «Team A cuff them» · «Sök området»</div>
+    <div class="tips"><b>Say for example</b> «Team A go left» · «Team B cover me» · «Everyone stack up on the door» · «Bravo bang and clear» · «Ken, you cover us» · «Jack, throw flash» · «Police! Drop the weapon!» · «Team A cuff them» · «Sök området» · «K9, search the room»</div>
     <div class="bfoot">
       <div class="row"><button id="btnBack">Back</button><button id="btnGo" class="primary">Begin operation</button></div>
     </div>
@@ -338,6 +343,7 @@
     <div><b>Flashbang / reload</b><span><kbd>G</kbd> · <kbd>R</kbd></span></div>
     <div><b>Talk to the squad</b><span>Hold <kbd>V</kbd> · «Team A, follow me»</span></div>
     <div><b>Lean / peek around cover</b><span>Hold <kbd>Q</kbd> / <kbd>E</kbd></span></div>
+    <div><b>Send in the K9</b><span><kbd>F5</kbd> search · <kbd>F6</kbd> bite · <kbd>F7</kbd> heel</span></div>
   </div>
   <p class="note">Arrests score far higher than bodies. Announce yourself, give them a chance to surrender, and watch the corners.</p>
   <div class="row"><button id="btnFirstRunTraining">START TRAINING</button><button id="btnFirstRunOk" class="primary">UNDERSTOOD — DEPLOY</button></div>
@@ -353,7 +359,7 @@
     <div><kbd>V</kbd> (hold) Talk to your team · <kbd>CapsLock</kbd> Shout compliance</div><div><kbd>T</kbd> Flashlight · <kbd>L</kbd> Tactical Laser · <kbd>K</kbd> Bodycam · <kbd>M</kbd> Map</div>
     <div><kbd>I</kbd> Fire Mode (Auto/Semi) · <kbd>P</kbd> Helmet Cam PiP · <kbd>F8</kbd> Dispatch</div>
     <div><kbd>F3</kbd> Performance overlay (FPS, frame time, draw calls) · <kbd>F4</kbd> Export the report as JSON</div>
-    <div><kbd>Middle Click</kbd> Tactical 3D Ping · <kbd>J</kbd> Sync Breach Countdown</div>
+    <div><kbd>Middle Click</kbd> Tactical 3D Ping · <kbd>J</kbd> Sync Breach Countdown</div><div><kbd>F5</kbd> K9 search · <kbd>F6</kbd> K9 bite · <kbd>F7</kbd> K9 heel <small>(solo operations)</small></div>
     <div><kbd>B</kbd> Voice chat: microphone on/off (online)</div><div><kbd>H</kbd> Radial Command Wheel</div>
     <div><kbd>Enter</kbd> Type an order (if you have no microphone)</div><div><kbd>Tab</kbd> Choose team for the quick keys</div>
   </div>
@@ -382,6 +388,7 @@
     <tr><td>«hold fire» · «weapons free»</td><td>Only return fire / fire at threats</td></tr>
     <tr><td>«report» · «sitrep»</td><td>The team reports its status</td></tr>
     <tr><td>«Police! Drop the weapon!» · «Get on the ground!» · «Hands up!»</td><td>You yell the challenge yourself – suspects and civilians may give up</td></tr>
+    <tr><td>«K9 search» · «Varg, bite him» · «hunden stanna»</td><td>Search with the dog, send it to take a suspect down, or hold it (solo)</td></tr>
   </table>
   <p>You can also reassign officers between teams (e.g. <i>«Maya join Team B»</i>, <i>«Ken switch to Team A»</i>) and combine orders in one sentence (e.g. <i>«Ken follow me, Maya join Team B, Team B cover me»</i>). In <b>Settings</b>, you can enable the optional in-browser <b>AI Brain (WebGPU)</b> for Solo mode so the squad understands free-form English, tactical questions, and relaying orders between SWAT units without any external API.</p>
   <h2>How to win</h2>
@@ -450,6 +457,7 @@
       <li><div><b>Pump Shotgun (Guns &amp; Explosives)</b><span>M870 / Beanbag tactical pump shotgun</span></div><div class="by">3dmodelscc0 · 3dmodelscc0.com (adapted via madeyexz/turfwar)</div><div class="src">github.com/madeyexz/turfwar</div><div class="src">Changes: extracted M1014 mesh, packed 512px WebP PBR textures, added side-saddle shells and orange less-lethal variant</div><em>CC0</em></li>
       <li><div><b>Animated FPS hands (rifle animation pack)</b><span>first-person arms and rifle</span></div><div class="by">Cransh · sketchfab.com/ccransh</div><div class="src">sketchfab.com/3d-models/animated-fps-hands-rifle-animation-pack-5f2d0ed780a94724b36ab505f7564057</div><div class="src">Changes: textures downscaled, suppressor hidden, left arm hidden in pistol mode</div><em>CC BY 4.0</em></li>
       <li><div><b>Ultimate Modular Men · Ultimate Modular Women</b><span>suspects, civilians and the animations</span></div><div class="by">Quaternius · quaternius.com</div><em>CC0</em></li>
+      <li><div><b>Ultimate Animated Animal Pack – Husky</b><span>K9 “VARG”, the handler’s police dog (idle, walk, gallop and attack clips)</span></div><div class="by">Quaternius · quaternius.com/packs/ultimateanimatedanimals.html</div><div class="src">Model file mirrored at github.com/trebeljahr/quaternius-showcase</div><div class="src">Changes: scaled to 0.72 m at the ears, a blue harness LED added</div><em>CC0</em></li>
       <li><div><b>Plants, Furniture &amp; Crates</b><span>potted trees, planters, desks, sofas, chairs, shelf, crate</span></div><div class="by">Poly Haven · polyhaven.com · Khronos Group (GlassVaseFlowers)</div><em>CC0</em></li>
       <li><div><b>Flowers &amp; Interior Props</b><span>Rose bush, Geranium, Computer Desk, Wooden Bed, Locker, Bar Counter</span></div><div class="by">RosticOstafi · wilsonghm99 · Glowbox 3D · toAflame · andree · Adam (Objaverse / Sketchfab)</div><div class="src">See public/models/props/LICENSE.txt</div><em>CC BY 4.0</em></li>
       <li><div><b>Glam Velvet Sofa · Silk Pouf · Iridescence Desk Lamp</b><span>velvet lobby sofas, silk lounge poufs and the glowing desk lamps on office desks</span></div><div class="by">Eric Chadwick · Wayfair, LLC · Khronos Group glTF Sample Assets</div><div class="src">github.com/KhronosGroup/glTF-Sample-Assets (Models/GlamVelvetSofa · Models/SpecularSilkPouf · Models/IridescenceLamp)</div><div class="src">Changes: normalized to metric scale and pivot, shadow flags set, lamp shade given a warm emissive glow</div><em>CC BY 4.0</em></li>

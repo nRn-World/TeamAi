@@ -7,6 +7,7 @@ import type { PrimaryLoadout, SecondaryLoadout } from '../sim/sim';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { loadGltfWithRetry, runChunked } from './loader';
+import { loadK9, createK9 } from './k9';
 
 const HERO = [[-0.65, 2.0, 0.25], [0.45, 1.15, -0.15], [-1.75, 0.9, 0.45]]; // x, z, yaw — framed left-center so right briefing card never covers the squad
 const TRUCK = [0.05, -4.05, 3.48, 2.3, 0.9, 2.05, 1.42]; // Paramount Marauder: x, z, yaw, fallback roof height, light bar x, lettering x & y
@@ -127,6 +128,7 @@ export class MenuScene {
   private lens: THREE.MeshStandardMaterial[] = [];
   private heroes: THREE.Group[] = [];
   private mixers: THREE.AnimationMixer[] = [];
+  private dogMixer: THREE.AnimationMixer | null = null;
   private heroMode = false;
   private mx = 0; private my = 0; private cx = 0; private cy = 0;
   ready = false;
@@ -639,6 +641,20 @@ export class MenuScene {
     }
   }
 
+  /** K9 "VARG" sits beside the squad in the title scene. */
+  async mascot() {
+    if (this.dogMixer) return;
+    if (!(await loadK9())) return;
+    const rig = createK9();
+    if (!rig) return;
+    const dog = rig.obj;
+    dog.position.set(-0.55, 0.02, 1.4);
+    dog.rotation.y = 2.7;
+    rig.play('Idle_2', 0, 1);
+    this.scene.add(dog);
+    this.dogMixer = rig.mixer;
+  }
+
   /** Armored SWAT truck («Paramount Marauder») + Police SUV cruiser behind the squad on the wet street. */
   async vehicle(url: string) {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -832,6 +848,7 @@ export class MenuScene {
     this.t += dt;
     const t = this.t;
     for (const m of this.mixers) m.update(dt);
+    this.dogMixer?.update(dt);
     for (const v of this.views) { v.a.x = v.root.position.x; v.a.z = v.root.position.z; v.update(dt, t); }
     const ph = (t * 1.35) % 1, fl = (p: number) => (p < 0.08 || (p > 0.14 && p < 0.22) ? 1 : 0);
     const bOn = fl(ph), rOn = fl((ph + 0.5) % 1);
